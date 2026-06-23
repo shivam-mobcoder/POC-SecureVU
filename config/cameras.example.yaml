@@ -1,0 +1,35 @@
+cameras:
+  - id: cam01
+    name: Front Entrance
+    rtsp_url: "rtsp://user:pass@192.168.1.101:554/stream1"
+    enabled: false
+    continuous_recording: true   # per-camera override; inherits global default if omitted
+    event_clip_recording: true
+    zones:
+      - name: restricted_area
+        points: [[100, 100], [500, 100], [500, 400], [100, 400]]
+    crowd_roi:
+      points: [[50, 50], [600, 50], [600, 450], [50, 450]]
+    dwell_zones:
+      - name: lobby
+        points: [[200, 200], [400, 200], [400, 350], [200, 350]]
+    presence_regions:
+      - name: server_room_door
+        points: [[300, 150], [450, 150], [450, 300], [300, 300]]
+    line_cross:
+      - name: entry_line
+        start: [0, 240]
+        end: [640, 240]
+
+  - id: cam02
+    name: Parking Lot
+    rtsp_url: "rtsp://user:pass@192.168.1.102:554/stream1"
+    enabled: false
+    continuous_recording: true
+    event_clip_recording: true
+    zones: []
+    crowd_roi:
+      points: [[0, 0], [640, 0], [640, 480], [0, 480]]
+    dwell_zones: []
+    presence_regions: []
+    line_cross: []

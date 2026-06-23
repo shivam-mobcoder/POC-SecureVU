@@ -1,0 +1,65 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+pip-wheel-metadata/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# Environment & secrets (never commit credentials)
+.env
+.env.*
+!.env.example
+
+# Local camera config (contains RTSP URLs; use cameras.example.yaml)
+config/cameras.yaml
+
+# Runtime data
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# ML models (large binaries; download separately)
+models/
+*.onnx
+*.pt
+*.pth
+*.weights
+
+# Recordings & clips
+*.mp4
+*.avi
+*.mkv
+
+# Logs
+*.log
+logs/
+
+# OS & editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Cursor / local tooling
+.cursor/
+
+# Shared memory / IPC artifacts
+psm_*

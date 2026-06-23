@@ -1,0 +1,1447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SecureVU PoC Viewer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f1117;
+      color: #e8eaed;
+      min-height: 100vh;
+    }
+    header {
+      padding: 1rem 1.5rem;
+      border-bottom: 1px solid #2a2f3a;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header h1 { font-size: 1.25rem; font-weight: 600; }
+    .header-title { display: flex; flex-direction: column; gap: 0.15rem; }
+    .header-subtitle { font-size: 0.75rem; color: #9aa0a6; font-weight: 400; }
+    .layout {
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      gap: 1rem;
+      padding: 1rem;
+      height: calc(100vh - 60px);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: 0.75rem;
+    }
+    .grid.single-cam {
+      grid-template-columns: 1fr;
+      grid-template-rows: 1fr;
+    }
+    .grid.single-cam .video-wrap {
+      min-height: 420px;
+    }
+    .cam-panel {
+      background: #1a1d27;
+      border: 1px solid #2a2f3a;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .cam-header {
+      padding: 0.5rem 0.75rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      background: #12151c;
+    }
+    .badge {
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 600;
+    }
+    .badge.ok { background: #1b4332; color: #95d5b2; }
+    .badge.warn { background: #5c3d00; color: #ffd166; }
+    .badge.err { background: #5c1a1a; color: #ff9999; }
+    video {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      object-fit: contain;
+      display: block;
+    }
+    .video-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 180px;
+      background: #000;
+    }
+    .video-wrap canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .video-wrap.drawing canvas,
+    .video-wrap.editing canvas {
+      pointer-events: auto;
+    }
+    .video-wrap.drawing canvas { cursor: crosshair; }
+    .video-wrap.editing canvas { cursor: default; }
+    .video-wrap.editing canvas.dragging { cursor: grabbing; }
+    .draw-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+      padding: 0.45rem 0.75rem;
+      background: #161922;
+      border-bottom: 1px solid #2a2f3a;
+      font-size: 0.72rem;
+    }
+    .draw-btn {
+      padding: 0.25rem 0.55rem;
+      border-radius: 4px;
+      border: 1px solid #3a3f4b;
+      background: #252a36;
+      color: #e8eaed;
+      cursor: pointer;
+      font-size: 0.72rem;
+    }
+    .draw-btn:hover:not(:disabled) { background: #2f3544; }
+    .draw-btn.active {
+      border-color: #4a9eff;
+      background: #1a2a3f;
+      color: #4a9eff;
+    }
+    .draw-btn-primary {
+      border-color: #2d6a4f;
+      background: #1b4332;
+      color: #95d5b2;
+    }
+    .draw-btn-primary:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .draw-btn-danger {
+      border-color: #7f1d1d;
+      background: #5c1a1a;
+      color: #ff9999;
+    }
+    .draw-btn-danger:hover:not(:disabled) { background: #6b2222; }
+    .draw-btn.hidden { display: none; }
+    .draw-hint {
+      color: #9aa0a6;
+      margin-left: 0.25rem;
+      flex: 1;
+      min-width: 120px;
+    }
+    .health-strip {
+      padding: 0.4rem 0.75rem;
+      font-size: 0.7rem;
+      border-top: 1px solid #2a2f3a;
+      background: #12151c;
+      color: #9aa0a6;
+    }
+    .health-strip.ok { color: #95d5b2; }
+    .health-strip.warn { color: #ffd166; }
+    .health-strip.err { color: #ff9999; }
+    .toast {
+      position: fixed;
+      bottom: 1.25rem;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1b4332;
+      color: #d8f3dc;
+      padding: 0.55rem 1rem;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      z-index: 1000;
+      opacity: 0;
+      transition: opacity 0.25s;
+      pointer-events: none;
+    }
+    .toast.show { opacity: 1; }
+    .alerts-panel {
+      background: #1a1d27;
+      border: 1px solid #2a2f3a;
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .alerts-header {
+      padding: 0.75rem 1rem;
+      font-weight: 600;
+      border-bottom: 1px solid #2a2f3a;
+      background: #12151c;
+    }
+    .alerts-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0.5rem;
+    }
+    .alert-item {
+      padding: 0.65rem 0.75rem;
+      margin-bottom: 0.5rem;
+      border-radius: 6px;
+      background: #12151c;
+      border-left: 3px solid #4a9eff;
+      cursor: pointer;
+      font-size: 0.82rem;
+    }
+    .alert-item.new { border-left-color: #ff6b6b; background: #1f1418; }
+    .alert-item .type { font-weight: 600; color: #4a9eff; }
+    .alert-item.new .type { color: #ff6b6b; }
+    .alert-item .meta { color: #9aa0a6; margin-top: 0.25rem; font-size: 0.75rem; }
+    .empty { color: #9aa0a6; padding: 1rem; text-align: center; font-size: 0.85rem; }
+    .status-bar { font-size: 0.8rem; color: #9aa0a6; }
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.75rem;
+      color: #9aa0a6;
+    }
+    .toggle {
+      position: relative;
+      width: 36px;
+      height: 20px;
+      flex-shrink: 0;
+    }
+    .toggle input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+    .toggle-slider {
+      position: absolute;
+      inset: 0;
+      background: #3a3f4b;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .toggle-slider::before {
+      content: "";
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      left: 3px;
+      top: 3px;
+      background: #e8eaed;
+      border-radius: 50%;
+      transition: transform 0.2s;
+    }
+    .toggle input:checked + .toggle-slider { background: #2d6a4f; }
+    .toggle input:checked + .toggle-slider::before { transform: translateX(16px); }
+    .toggle input:disabled + .toggle-slider { opacity: 0.4; cursor: not-allowed; }
+    .cam-controls {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .cam-toggle {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      font-size: 0.65rem;
+      color: #9aa0a6;
+    }
+    .rec-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #555;
+      flex-shrink: 0;
+    }
+    .rec-dot.active {
+      background: #ff4444;
+      box-shadow: 0 0 6px #ff4444;
+    }
+    .global-settings {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid #2a2f3a;
+      background: #12151c;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .global-settings-title {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #9aa0a6;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .rules-legend {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid #2a2f3a;
+      background: #12151c;
+      font-size: 0.75rem;
+      color: #9aa0a6;
+      line-height: 1.5;
+    }
+    .rules-legend ul {
+      margin: 0.35rem 0 0;
+      padding-left: 1.1rem;
+    }
+    .rules-legend li { margin-bottom: 0.2rem; }
+    .alert-item .detail {
+      color: #c4c7cc;
+      margin-top: 0.35rem;
+      font-size: 0.78rem;
+      line-height: 1.35;
+    }
+    .alert-type-zone_intrusion { color: #ff6b6b; }
+    .alert-type-crowd_threshold { color: #ffd166; }
+    .alert-type-loitering { color: #ffb347; }
+    .alert-type-line_cross { color: #7dd3fc; }
+    .alert-type-region_presence { color: #93c5fd; }
+    .alert-type-face_detected { color: #86efac; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-title">
+      <h1>SecureVU PoC</h1>
+      <span class="header-subtitle">Live video analytics — intrusion, crowd &amp; activity rules</span>
+    </div>
+    <div class="header-controls">
+      <div class="toggle-row">
+        <label class="toggle" title="Continuous recording (all cameras)">
+          <input type="checkbox" id="globalContinuous" />
+          <span class="toggle-slider"></span>
+        </label>
+        <span>Continuous</span>
+      </div>
+      <div class="toggle-row">
+        <label class="toggle" title="Event clip recording (all cameras)">
+          <input type="checkbox" id="globalClips" />
+          <span class="toggle-slider"></span>
+        </label>
+        <span>Event clips</span>
+      </div>
+      <span class="status-bar" id="statusBar">Connecting...</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div class="grid" id="cameraGrid"></div>
+    <div class="alerts-panel">
+      <div class="alerts-header">Live Alerts</div>
+      <div class="rules-legend">
+        <strong>Active rules (cam03)</strong>
+        <ul>
+          <li><strong>Intrusion</strong> — server_corner (off-limits)</li>
+          <li><strong>Crowd</strong> — ≥5 people in gathering zone</li>
+          <li><strong>Loitering</strong> — 60s in main walkway</li>
+          <li><strong>Line cross</strong> — entry_line tripwire</li>
+          <li><strong>Presence</strong> — entry_door region</li>
+        </ul>
+      </div>
+      <div class="global-settings">
+        <div class="global-settings-title">Recording</div>
+        <div class="toggle-row">
+          <label class="toggle">
+            <input type="checkbox" id="globalContinuousPanel" />
+            <span class="toggle-slider"></span>
+          </label>
+          <span>Continuous recording</span>
+        </div>
+        <div class="toggle-row">
+          <label class="toggle">
+            <input type="checkbox" id="globalClipsPanel" />
+            <span class="toggle-slider"></span>
+          </label>
+          <span>Event clip recording</span>
+        </div>
+      </div>
+      <div class="alerts-list" id="alertsList">
+        <div class="empty">Waiting for events...</div>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const peers = {};
+    const seenEvents = new Set();
+    const eventState = new Map();
+    const cameraMeta = new Map();
+    const drawState = new Map();
+    let activeCameraIds = [];
+    let updatingGlobal = false;
+    let pollInFlight = false;
+    let alertsInitialized = false;
+
+    function toggleHtml(id, label, checked, disabled) {
+      const dis = disabled ? "disabled" : "";
+      const chk = checked ? "checked" : "";
+      return `
+        <div class="cam-toggle">
+          <label class="toggle" title="${label}">
+            <input type="checkbox" id="${id}" data-cam-toggle ${dis} ${chk} />
+            <span class="toggle-slider"></span>
+          </label>
+          <span>${label}</span>
+        </div>
+      `;
+    }
+
+    function syncGlobalToggles(settings) {
+      updatingGlobal = true;
+      const cont = !!settings.continuous_recording_enabled;
+      const clips = !!settings.event_clip_recording_enabled;
+      for (const el of [
+        document.getElementById("globalContinuous"),
+        document.getElementById("globalContinuousPanel"),
+      ]) {
+        if (el) el.checked = cont;
+      }
+      for (const el of [
+        document.getElementById("globalClips"),
+        document.getElementById("globalClipsPanel"),
+      ]) {
+        if (el) el.checked = clips;
+      }
+      updatingGlobal = false;
+    }
+
+    async function loadRecordingSettings() {
+      const res = await fetch("/settings/recording");
+      const settings = await res.json();
+      syncGlobalToggles(settings);
+      return settings;
+    }
+
+    async function updateGlobalRecording(patch) {
+      const res = await fetch("/settings/recording", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      const settings = await res.json();
+      syncGlobalToggles(settings);
+    }
+
+    function bindGlobalToggles() {
+      const pairs = [
+        ["globalContinuous", "globalContinuousPanel", "continuous_recording_enabled"],
+        ["globalClips", "globalClipsPanel", "event_clip_recording_enabled"],
+      ];
+      for (const [idA, idB, key] of pairs) {
+        for (const id of [idA, idB]) {
+          const el = document.getElementById(id);
+          if (!el) continue;
+          el.addEventListener("change", async () => {
+            if (updatingGlobal) return;
+            try {
+              await updateGlobalRecording({ [key]: el.checked });
+            } catch (e) {
+              console.warn("Global recording update failed:", e);
+              await loadRecordingSettings();
+            }
+          });
+        }
+      }
+    }
+
+    async function updateCameraRecording(cameraId, patch) {
+      const res = await fetch(`/cameras/${cameraId}/recording`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    }
+
+    function bindCameraToggles(cameraId) {
+      const cont = document.getElementById(`toggle-cont-${cameraId}`);
+      const clip = document.getElementById(`toggle-clip-${cameraId}`);
+      if (cont) {
+        cont.addEventListener("change", async () => {
+          try {
+            const status = await updateCameraRecording(cameraId, {
+              continuous_recording: cont.checked,
+            });
+            updateRecDot(cameraId, status.continuous_recording);
+          } catch (e) {
+            console.warn(`Recording update failed for ${cameraId}:`, e);
+          }
+        });
+      }
+      if (clip) {
+        clip.addEventListener("change", async () => {
+          try {
+            await updateCameraRecording(cameraId, {
+              event_clip_recording: clip.checked,
+            });
+          } catch (e) {
+            console.warn(`Clip toggle failed for ${cameraId}:`, e);
+          }
+        });
+      }
+    }
+
+    function updateRecDot(cameraId, active) {
+      const dot = document.getElementById(`recdot-${cameraId}`);
+      if (dot) dot.classList.toggle("active", !!active);
+    }
+
+    function badgeClass(health) {
+      if (!health) return "warn";
+      if (health.issues && health.issues.length > 0) return "err";
+      return "ok";
+    }
+
+    function badgeText(health) {
+      if (!health) return "unknown";
+      if (health.issues && health.issues.length > 0) return health.issues.join(", ");
+      return "healthy";
+    }
+
+    async function fetchCameras() {
+      const res = await fetch("/cameras");
+      return res.json();
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      if (!toast) return;
+      toast.textContent = message;
+      toast.classList.add("show");
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => toast.classList.remove("show"), 2500);
+    }
+
+    function updateCameraMeta(cam) {
+      cameraMeta.set(cam.id, {
+        stream_width: cam.stream_width || 960,
+        stream_height: cam.stream_height || 540,
+        native_width: cam.native_width,
+        native_height: cam.native_height,
+      });
+    }
+
+    const HANDLE_RADIUS = 10;
+
+    function getDrawState(cameraId) {
+      if (!drawState.has(cameraId)) {
+        drawState.set(cameraId, {
+          mode: null,
+          points: [],
+          zones: [],
+          lines: [],
+          selected: null,
+          drag: null,
+          _lastAnalytics: null,
+          _moved: false,
+          shapesLoaded: false,
+        });
+      }
+      return drawState.get(cameraId);
+    }
+
+    function clampAnalyticsPoint(pt, meta) {
+      return [
+        Math.max(0, Math.min(meta.stream_width, pt[0])),
+        Math.max(0, Math.min(meta.stream_height, pt[1])),
+      ];
+    }
+
+    function pointInPolygon(point, polygon) {
+      const [x, y] = point;
+      let inside = false;
+      for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const [xi, yi] = polygon[i];
+        const [xj, yj] = polygon[j];
+        const intersect =
+          yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi + 0.00001) + xi;
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function distSq(ax, ay, bx, by) {
+      return (ax - bx) ** 2 + (ay - by) ** 2;
+    }
+
+    async function loadSavedShapes(cameraId, force = false) {
+      const state = getDrawState(cameraId);
+      const meta = cameraMeta.get(cameraId);
+      if (!meta || !hasNativeGeometry(cameraId)) return;
+      if (state.drag || state.mode) return;
+      if (state.shapesLoaded && !force) return;
+
+      try {
+        const res = await fetch(`/cameras/${cameraId}/zones`);
+        if (!res.ok) return;
+        const data = await res.json();
+        state.zones = (data.zones || []).map((z) => ({
+          name: z.name || "zone",
+          points: (z.points || []).map((p) => nativeToAnalytics(p, meta)),
+        }));
+        state.lines = (data.line_cross || []).map((l) => ({
+          name: l.name || "line",
+          start: nativeToAnalytics(l.start || [0, 0], meta),
+          end: nativeToAnalytics(l.end || [0, 0], meta),
+        }));
+        state.shapesLoaded = true;
+        redrawCanvas(cameraId);
+        updateEditUi(cameraId);
+      } catch (e) {
+        console.warn("Load shapes failed:", e);
+      }
+    }
+
+    async function persistShapes(cameraId) {
+      const state = getDrawState(cameraId);
+      const meta = cameraMeta.get(cameraId);
+      if (!meta || !hasNativeGeometry(cameraId)) return;
+
+      const zones = state.zones.map((z) => ({
+        name: z.name,
+        points: z.points.map((p) => analyticsToNative(p, meta)),
+      }));
+      const line_cross = state.lines.map((l) => ({
+        name: l.name,
+        start: analyticsToNative(l.start, meta),
+        end: analyticsToNative(l.end, meta),
+      }));
+      const res = await fetch(`/cameras/${cameraId}/zones`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ zones, line_cross }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+    }
+
+    function hitTest(cameraId, event) {
+      const video = document.getElementById(`video-${cameraId}`);
+      const meta = cameraMeta.get(cameraId);
+      const state = getDrawState(cameraId);
+      if (!video || !meta) return null;
+
+      const cx = event.offsetX;
+      const cy = event.offsetY;
+      const r2 = HANDLE_RADIUS ** 2;
+
+      for (let i = state.zones.length - 1; i >= 0; i--) {
+        const zone = state.zones[i];
+        const canvasPts = zone.points.map((p) =>
+          analyticsToCanvas(p, video, meta.stream_width, meta.stream_height)
+        );
+        for (let vi = 0; vi < canvasPts.length; vi++) {
+          const [vx, vy] = canvasPts[vi];
+          if (distSq(cx, cy, vx, vy) <= r2) {
+            return {
+              kind: "zone",
+              index: i,
+              drag: { kind: "zone", index: i, handle: "vertex", vertexIndex: vi },
+            };
+          }
+        }
+      }
+
+      for (let i = state.lines.length - 1; i >= 0; i--) {
+        const line = state.lines[i];
+        const s = analyticsToCanvas(line.start, video, meta.stream_width, meta.stream_height);
+        const e = analyticsToCanvas(line.end, video, meta.stream_width, meta.stream_height);
+        if (distSq(cx, cy, s[0], s[1]) <= r2) {
+          return { kind: "line", index: i, drag: { kind: "line", index: i, handle: "start" } };
+        }
+        if (distSq(cx, cy, e[0], e[1]) <= r2) {
+          return { kind: "line", index: i, drag: { kind: "line", index: i, handle: "end" } };
+        }
+      }
+
+      const apt = clickToAnalytics(event, video, meta.stream_width, meta.stream_height);
+      if (!apt) return null;
+
+      for (let i = state.zones.length - 1; i >= 0; i--) {
+        if (pointInPolygon(apt, state.zones[i].points)) {
+          return {
+            kind: "zone",
+            index: i,
+            drag: { kind: "zone", index: i, handle: "body" },
+          };
+        }
+      }
+
+      for (let i = state.lines.length - 1; i >= 0; i--) {
+        const line = state.lines[i];
+        const s = analyticsToCanvas(line.start, video, meta.stream_width, meta.stream_height);
+        const e = analyticsToCanvas(line.end, video, meta.stream_width, meta.stream_height);
+        const dx = e[0] - s[0];
+        const dy = e[1] - s[1];
+        const len2 = dx * dx + dy * dy;
+        if (len2 === 0) continue;
+        const t = Math.max(0, Math.min(1, ((cx - s[0]) * dx + (cy - s[1]) * dy) / len2));
+        const px = s[0] + t * dx;
+        const py = s[1] + t * dy;
+        if (distSq(cx, cy, px, py) <= r2 * 2) {
+          return { kind: "line", index: i, drag: { kind: "line", index: i, handle: "body" } };
+        }
+      }
+
+      return null;
+    }
+
+    function drawShape(
+      ctx,
+      mapPt,
+      { stroke, fill, label, points, closed, selected }
+    ) {
+      if (!points.length) return;
+      const pts = points.map(mapPt);
+      ctx.strokeStyle = stroke;
+      ctx.fillStyle = fill;
+      ctx.lineWidth = selected ? 3 : 2;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      if (closed) {
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.stroke();
+      if (label && pts[0]) {
+        ctx.fillStyle = stroke;
+        ctx.font = "12px system-ui";
+        ctx.fillText(label, pts[0][0] + 4, pts[0][1] - 4);
+      }
+      const handleR = selected ? 6 : 5;
+      for (const [x, y] of pts) {
+        ctx.fillStyle = selected ? "#fff" : stroke;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, handleR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    function hasNativeGeometry(cameraId) {
+      const meta = cameraMeta.get(cameraId);
+      return !!(meta && meta.native_width && meta.native_height);
+    }
+
+    function clickToAnalytics(event, video, analyticsW, analyticsH) {
+      const rect = video.getBoundingClientRect();
+      const scale = Math.min(rect.width / analyticsW, rect.height / analyticsH);
+      const offsetX = (rect.width - analyticsW * scale) / 2;
+      const offsetY = (rect.height - analyticsH * scale) / 2;
+      let ax;
+      let ay;
+      if (event.target && event.target.tagName === "CANVAS" && event.offsetX != null) {
+        ax = (event.offsetX - offsetX) / scale;
+        ay = (event.offsetY - offsetY) / scale;
+      } else {
+        ax = (event.clientX - rect.left - offsetX) / scale;
+        ay = (event.clientY - rect.top - offsetY) / scale;
+      }
+      if (ax < 0 || ay < 0 || ax > analyticsW || ay > analyticsH) return null;
+      return [Math.round(ax), Math.round(ay)];
+    }
+
+    function analyticsToCanvas(point, video, analyticsW, analyticsH) {
+      const rect = video.getBoundingClientRect();
+      const scale = Math.min(rect.width / analyticsW, rect.height / analyticsH);
+      const offsetX = (rect.width - analyticsW * scale) / 2;
+      const offsetY = (rect.height - analyticsH * scale) / 2;
+      return [offsetX + point[0] * scale, offsetY + point[1] * scale];
+    }
+
+    function analyticsToNative(point, meta) {
+      return [
+        Math.round(point[0] * meta.native_width / meta.stream_width),
+        Math.round(point[1] * meta.native_height / meta.stream_height),
+      ];
+    }
+
+    function nativeToAnalytics(point, meta) {
+      return [
+        Math.round(point[0] * meta.stream_width / meta.native_width),
+        Math.round(point[1] * meta.stream_height / meta.native_height),
+      ];
+    }
+
+    function syncCanvasSize(cameraId) {
+      const wrap = document.getElementById(`wrap-${cameraId}`);
+      const canvas = document.getElementById(`canvas-${cameraId}`);
+      if (!wrap || !canvas) return;
+      const rect = wrap.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.floor(rect.width));
+      canvas.height = Math.max(1, Math.floor(rect.height));
+      redrawCanvas(cameraId);
+    }
+
+    function redrawCanvas(cameraId) {
+      const canvas = document.getElementById(`canvas-${cameraId}`);
+      const video = document.getElementById(`video-${cameraId}`);
+      const meta = cameraMeta.get(cameraId);
+      const state = getDrawState(cameraId);
+      if (!canvas || !video || !meta) return;
+
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const mapPt = (pt) => analyticsToCanvas(pt, video, meta.stream_width, meta.stream_height);
+
+      state.zones.forEach((zone, i) => {
+        const selected = state.selected?.kind === "zone" && state.selected.index === i;
+        drawShape(ctx, mapPt, {
+          stroke: selected ? "#ff8888" : "#ff6b6b",
+          fill: selected ? "rgba(255, 107, 107, 0.22)" : "rgba(255, 107, 107, 0.12)",
+          label: zone.name,
+          points: zone.points,
+          closed: zone.points.length >= 3,
+          selected,
+        });
+      });
+
+      state.lines.forEach((line, i) => {
+        const selected = state.selected?.kind === "line" && state.selected.index === i;
+        const s = mapPt(line.start);
+        const e = mapPt(line.end);
+        ctx.strokeStyle = selected ? "#ffe08a" : "#ffd166";
+        ctx.lineWidth = selected ? 3 : 2;
+        ctx.beginPath();
+        ctx.moveTo(s[0], s[1]);
+        ctx.lineTo(e[0], e[1]);
+        ctx.stroke();
+        ctx.fillStyle = selected ? "#fff" : "#ffd166";
+        ctx.strokeStyle = selected ? "#ffe08a" : "#ffd166";
+        for (const [x, y] of [s, e]) {
+          ctx.beginPath();
+          ctx.arc(x, y, selected ? 6 : 5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.fillStyle = selected ? "#ffe08a" : "#ffd166";
+        ctx.font = "12px system-ui";
+        ctx.fillText(line.name, s[0] + 4, s[1] - 4);
+      });
+
+      if (state.mode === "zone" && state.points.length) {
+        drawShape(ctx, mapPt, {
+          stroke: "#ff6b6b",
+          fill: "rgba(255, 107, 107, 0.15)",
+          label: "",
+          points: state.points,
+          closed: state.points.length === 4,
+          selected: true,
+        });
+      }
+
+      if (state.mode === "line" && state.points.length) {
+        const pts = state.points.map(mapPt);
+        ctx.strokeStyle = "#ffd166";
+        ctx.lineWidth = 2;
+        if (pts.length === 2) {
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0], pts[0][1]);
+          ctx.lineTo(pts[1][0], pts[1][1]);
+          ctx.stroke();
+        }
+        for (const [x, y] of pts) {
+          ctx.fillStyle = "#ffd166";
+          ctx.beginPath();
+          ctx.arc(x, y, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    function updateEditUi(cameraId) {
+      const state = getDrawState(cameraId);
+      const delBtn = document.getElementById(`draw-delete-${cameraId}`);
+      const hint = document.getElementById(`draw-hint-${cameraId}`);
+      const wrap = document.getElementById(`wrap-${cameraId}`);
+      const canvas = document.getElementById(`canvas-${cameraId}`);
+
+      const canEdit = !state.mode && (state.zones.length > 0 || state.lines.length > 0);
+      if (wrap) wrap.classList.toggle("editing", canEdit || !!state.mode);
+      if (delBtn) delBtn.classList.toggle("hidden", !state.selected || !!state.mode);
+
+      if (hint && !state.mode && state.selected) {
+        const name =
+          state.selected.kind === "zone"
+            ? state.zones[state.selected.index]?.name
+            : state.lines[state.selected.index]?.name;
+        hint.textContent = `Selected: ${name} — drag corners or body · Delete to remove`;
+      } else if (hint && !state.mode && canEdit && !state.selected) {
+        hint.textContent = "Click a zone or line to select and drag";
+      }
+
+      if (canvas) canvas.classList.toggle("dragging", !!state.drag);
+    }
+
+    function updateDrawUi(cameraId) {
+      const state = getDrawState(cameraId);
+      const zoneBtn = document.getElementById(`draw-zone-${cameraId}`);
+      const lineBtn = document.getElementById(`draw-line-${cameraId}`);
+      const cancelBtn = document.getElementById(`draw-cancel-${cameraId}`);
+      const saveBtn = document.getElementById(`draw-save-${cameraId}`);
+      const hint = document.getElementById(`draw-hint-${cameraId}`);
+      const wrap = document.getElementById(`wrap-${cameraId}`);
+
+      const drawing = !!state.mode;
+      if (wrap) wrap.classList.toggle("drawing", drawing);
+      if (zoneBtn) zoneBtn.classList.toggle("active", state.mode === "zone");
+      if (lineBtn) lineBtn.classList.toggle("active", state.mode === "line");
+      if (cancelBtn) cancelBtn.classList.toggle("hidden", !drawing);
+      if (saveBtn) saveBtn.classList.toggle("hidden", !drawing);
+
+      const ready =
+        (state.mode === "zone" && state.points.length === 4) ||
+        (state.mode === "line" && state.points.length === 2);
+      if (saveBtn) {
+        saveBtn.disabled = !ready || !hasNativeGeometry(cameraId);
+      }
+
+      if (hint && drawing) {
+        if (state.mode === "zone") {
+          hint.textContent = `Click 4 corners (${state.points.length}/4)`;
+        } else {
+          hint.textContent = `Click start and end (${state.points.length}/2)`;
+        }
+        if (!hasNativeGeometry(cameraId)) {
+          hint.textContent += " — waiting for stream geometry…";
+        }
+      }
+
+      updateEditUi(cameraId);
+      redrawCanvas(cameraId);
+    }
+
+    function exitDrawMode(cameraId) {
+      const state = getDrawState(cameraId);
+      state.mode = null;
+      state.points = [];
+      updateDrawUi(cameraId);
+    }
+
+    function startDrawMode(cameraId, mode) {
+      const state = getDrawState(cameraId);
+      if (state.mode === mode) {
+        exitDrawMode(cameraId);
+        return;
+      }
+      state.mode = mode;
+      state.points = [];
+      state.selected = null;
+      updateDrawUi(cameraId);
+    }
+
+    function addDrawPoint(cameraId, event) {
+      const state = getDrawState(cameraId);
+      if (!state.mode) return;
+      const video = document.getElementById(`video-${cameraId}`);
+      const meta = cameraMeta.get(cameraId);
+      if (!video || !meta) return;
+
+      const pt = clickToAnalytics(event, video, meta.stream_width, meta.stream_height);
+      if (!pt) return;
+
+      const maxPts = state.mode === "zone" ? 4 : 2;
+      if (state.points.length >= maxPts) return;
+      state.points.push(pt);
+      updateDrawUi(cameraId);
+    }
+
+    function handleCanvasMouseDown(cameraId, event) {
+      const state = getDrawState(cameraId);
+      if (state.mode) {
+        addDrawPoint(cameraId, event);
+        return;
+      }
+
+      const hit = hitTest(cameraId, event);
+      const video = document.getElementById(`video-${cameraId}`);
+      const meta = cameraMeta.get(cameraId);
+      if (!video || !meta) return;
+
+      if (hit) {
+        state.selected = { kind: hit.kind, index: hit.index };
+        state.drag = hit.drag;
+        state._lastAnalytics = clickToAnalytics(event, video, meta.stream_width, meta.stream_height);
+        state._moved = false;
+      } else {
+        state.selected = null;
+        state.drag = null;
+      }
+      updateEditUi(cameraId);
+      redrawCanvas(cameraId);
+    }
+
+    function handleCanvasMouseMove(cameraId, event) {
+      const state = getDrawState(cameraId);
+      if (!state.drag || state.mode) return;
+
+      const video = document.getElementById(`video-${cameraId}`);
+      const meta = cameraMeta.get(cameraId);
+      if (!video || !meta || !state._lastAnalytics) return;
+
+      const apt = clickToAnalytics(event, video, meta.stream_width, meta.stream_height);
+      if (!apt) return;
+
+      const dx = apt[0] - state._lastAnalytics[0];
+      const dy = apt[1] - state._lastAnalytics[1];
+      if (dx === 0 && dy === 0) return;
+
+      state._moved = true;
+      const drag = state.drag;
+
+      if (drag.kind === "zone") {
+        const zone = state.zones[drag.index];
+        if (drag.handle === "vertex") {
+          zone.points[drag.vertexIndex] = clampAnalyticsPoint(apt, meta);
+        } else {
+          zone.points = zone.points.map((p) => clampAnalyticsPoint([p[0] + dx, p[1] + dy], meta));
+        }
+      } else if (drag.kind === "line") {
+        const line = state.lines[drag.index];
+        if (drag.handle === "start") {
+          line.start = clampAnalyticsPoint(apt, meta);
+        } else if (drag.handle === "end") {
+          line.end = clampAnalyticsPoint(apt, meta);
+        } else {
+          line.start = clampAnalyticsPoint([line.start[0] + dx, line.start[1] + dy], meta);
+          line.end = clampAnalyticsPoint([line.end[0] + dx, line.end[1] + dy], meta);
+        }
+      }
+
+      state._lastAnalytics = apt;
+      redrawCanvas(cameraId);
+    }
+
+    async function handleCanvasMouseUp(cameraId) {
+      const state = getDrawState(cameraId);
+      if (!state.drag) return;
+
+      const moved = state._moved;
+      state.drag = null;
+      state._lastAnalytics = null;
+      updateEditUi(cameraId);
+
+      if (moved) {
+        try {
+          await persistShapes(cameraId);
+          showToast("Zone/line updated");
+        } catch (e) {
+          console.warn("Persist shapes failed:", e);
+          showToast("Failed to save changes");
+          await loadSavedShapes(cameraId, true);
+        }
+      }
+    }
+
+    async function saveDrawing(cameraId) {
+      const state = getDrawState(cameraId);
+      const meta = cameraMeta.get(cameraId);
+      if (!meta || !hasNativeGeometry(cameraId)) return;
+
+      try {
+        await loadSavedShapes(cameraId, true);
+
+        if (state.mode === "zone" && state.points.length === 4) {
+          const name = prompt("Zone name:", "intrusion_zone") || "intrusion_zone";
+          state.zones = [{ name, points: state.points.map((p) => [...p]) }];
+          await persistShapes(cameraId);
+          showToast(`Intrusion zone "${name}" saved`);
+        } else if (state.mode === "line" && state.points.length === 2) {
+          const name = prompt("Line name:", "tripwire") || "tripwire";
+          state.lines = [
+            { name, start: [...state.points[0]], end: [...state.points[1]] },
+          ];
+          await persistShapes(cameraId);
+          showToast(`Line "${name}" saved`);
+        } else {
+          return;
+        }
+        state.shapesLoaded = true;
+        exitDrawMode(cameraId);
+      } catch (e) {
+        console.warn("Save zone/line failed:", e);
+        showToast("Failed to save — try again");
+      }
+    }
+
+    async function deleteSelected(cameraId) {
+      const state = getDrawState(cameraId);
+      if (!state.selected || state.mode) return;
+
+      const name =
+        state.selected.kind === "zone"
+          ? state.zones[state.selected.index]?.name
+          : state.lines[state.selected.index]?.name;
+      if (!confirm(`Delete ${state.selected.kind} "${name}"?`)) return;
+
+      try {
+        if (state.selected.kind === "zone") {
+          state.zones.splice(state.selected.index, 1);
+        } else {
+          state.lines.splice(state.selected.index, 1);
+        }
+        state.selected = null;
+        await persistShapes(cameraId);
+        showToast("Deleted");
+        updateDrawUi(cameraId);
+      } catch (e) {
+        console.warn("Delete failed:", e);
+        showToast("Failed to delete");
+        await loadSavedShapes(cameraId, true);
+      }
+    }
+
+    function bindDrawTools(cameraId) {
+      const zoneBtn = document.getElementById(`draw-zone-${cameraId}`);
+      const lineBtn = document.getElementById(`draw-line-${cameraId}`);
+      const cancelBtn = document.getElementById(`draw-cancel-${cameraId}`);
+      const saveBtn = document.getElementById(`draw-save-${cameraId}`);
+      const deleteBtn = document.getElementById(`draw-delete-${cameraId}`);
+      const canvas = document.getElementById(`canvas-${cameraId}`);
+
+      if (zoneBtn) zoneBtn.addEventListener("click", () => startDrawMode(cameraId, "zone"));
+      if (lineBtn) lineBtn.addEventListener("click", () => startDrawMode(cameraId, "line"));
+      if (cancelBtn) cancelBtn.addEventListener("click", () => exitDrawMode(cameraId));
+      if (saveBtn) saveBtn.addEventListener("click", () => saveDrawing(cameraId));
+      if (deleteBtn) deleteBtn.addEventListener("click", () => deleteSelected(cameraId));
+
+      if (canvas) {
+        canvas.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          handleCanvasMouseDown(cameraId, ev);
+        });
+        canvas.addEventListener("mousemove", (ev) => handleCanvasMouseMove(cameraId, ev));
+        canvas.addEventListener("mouseup", () => handleCanvasMouseUp(cameraId));
+        canvas.addEventListener("mouseleave", () => handleCanvasMouseUp(cameraId));
+      }
+
+      window.addEventListener("mouseup", () => {
+        const state = getDrawState(cameraId);
+        if (state.drag) handleCanvasMouseUp(cameraId);
+      });
+
+      const wrap = document.getElementById(`wrap-${cameraId}`);
+      if (wrap && typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver(() => syncCanvasSize(cameraId));
+        ro.observe(wrap);
+      }
+      syncCanvasSize(cameraId);
+      loadSavedShapes(cameraId);
+    }
+
+    function healthStripClass(health) {
+      if (!health) return "warn";
+      if (!health.issues || health.issues.length === 0) return "ok";
+      const severe = health.issues.some((i) =>
+        ["frozen_frame", "black_frame", "blur"].includes(i)
+      );
+      return severe ? "err" : "warn";
+    }
+
+    function healthStripText(health) {
+      if (!health) return "FPS — · Brightness — · Blur — · Status: Waiting";
+      const fps = health.fps != null ? Number(health.fps).toFixed(1) : "—";
+      const brightness = health.brightness != null ? Number(health.brightness).toFixed(1) : "—";
+      const blur = health.blur_score != null ? Math.round(health.blur_score) : "—";
+      const status =
+        health.issues && health.issues.length
+          ? health.issues.join(", ")
+          : "Healthy";
+      return `FPS ${fps} · Brightness ${brightness} · Blur ${blur} · Status: ${status}`;
+    }
+
+    function updateHealthStrip(cameraId, health) {
+      const strip = document.getElementById(`health-${cameraId}`);
+      if (!strip) return;
+      strip.className = `health-strip ${healthStripClass(health)}`;
+      strip.textContent = healthStripText(health);
+    }
+
+    function buildGrid(cameras) {
+      const grid = document.getElementById("cameraGrid");
+      grid.innerHTML = "";
+      const enabled = cameras.filter((c) => c.enabled);
+      activeCameraIds = enabled.map((c) => c.id);
+      grid.classList.toggle("single-cam", activeCameraIds.length === 1);
+
+      for (const cam of enabled) {
+        const id = cam.id;
+        const name = cam.name || id;
+        const contOn = !!cam.continuous_recording;
+        const clipOn = !!cam.event_clip_recording;
+        updateCameraMeta(cam);
+        const panel = document.createElement("div");
+        panel.className = "cam-panel";
+        panel.innerHTML = `
+          <div class="cam-header">
+            <span class="cam-controls">
+              <span class="rec-dot ${contOn ? "active" : ""}" id="recdot-${id}" title="Continuous recording"></span>
+              <span>${name}</span>
+            </span>
+            <span class="cam-controls">
+              ${toggleHtml(`toggle-cont-${id}`, "Cont", contOn, false)}
+              ${toggleHtml(`toggle-clip-${id}`, "Clip", clipOn, false)}
+              <span class="badge ${badgeClass(cam.health)}" id="badge-${id}">${badgeText(cam.health)}</span>
+            </span>
+          </div>
+          <div class="draw-toolbar" id="toolbar-${id}">
+            <button type="button" class="draw-btn" id="draw-zone-${id}">Draw Zone</button>
+            <button type="button" class="draw-btn" id="draw-line-${id}">Draw Line</button>
+            <button type="button" class="draw-btn draw-btn-muted hidden" id="draw-cancel-${id}">Cancel</button>
+            <button type="button" class="draw-btn draw-btn-primary hidden" id="draw-save-${id}" disabled>Save</button>
+            <button type="button" class="draw-btn draw-btn-danger hidden" id="draw-delete-${id}">Delete</button>
+            <span class="draw-hint" id="draw-hint-${id}"></span>
+          </div>
+          <div class="video-wrap" id="wrap-${id}">
+            <video id="video-${id}" autoplay playsinline muted></video>
+            <canvas id="canvas-${id}"></canvas>
+          </div>
+          <div class="health-strip ${healthStripClass(cam.health)}" id="health-${id}">${healthStripText(cam.health)}</div>
+        `;
+        grid.appendChild(panel);
+        bindCameraToggles(id);
+        bindDrawTools(id);
+      }
+    }
+
+    async function startWebRTC(cameraId) {
+      const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+      peers[cameraId] = pc;
+
+      pc.addTransceiver("video", { direction: "recvonly" });
+      pc.ontrack = (ev) => {
+        const video = document.getElementById(`video-${cameraId}`);
+        if (video && ev.streams[0]) video.srcObject = ev.streams[0];
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      const res = await fetch("/webrtc/offer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          camera_id: cameraId,
+          sdp: pc.localDescription.sdp,
+          type: pc.localDescription.type,
+        }),
+      });
+
+      if (!res.ok) {
+        console.warn(`WebRTC failed for ${cameraId}:`, await res.text());
+        return;
+      }
+
+      const answer = await res.json();
+      await pc.setRemoteDescription(answer);
+    }
+
+    async function connectAllStreams() {
+      const statusBar = document.getElementById("statusBar");
+      if (!activeCameraIds.length) {
+        statusBar.textContent = "No enabled cameras";
+        return;
+      }
+      for (const id of activeCameraIds) {
+        try {
+          await startWebRTC(id);
+        } catch (e) {
+          console.warn(`Stream error ${id}:`, e);
+        }
+      }
+      const label =
+        activeCameraIds.length === 1
+          ? `Live — ${activeCameraIds[0]}`
+          : `Live — ${activeCameraIds.length} cameras`;
+      statusBar.textContent = label;
+    }
+
+    function formatAlertTitle(type) {
+      const labels = {
+        zone_intrusion: "Zone intrusion",
+        crowd_threshold: "Crowd threshold",
+        loitering: "Loitering",
+        line_cross: "Line cross",
+        region_presence: "Region presence",
+        face_detected: "Face detected",
+        camera_health_degraded: "Camera health",
+      };
+      return labels[type] || type;
+    }
+
+    function formatAlertDetail(ev) {
+      const m = ev.metadata || {};
+      if (ev.type === "zone_intrusion" && m.zone) return `Zone: ${m.zone}`;
+      if (ev.type === "crowd_threshold") {
+        return `Count: ${m.person_count ?? "?"} (threshold ${m.threshold ?? "?"})`;
+      }
+      if (ev.type === "loitering" && m.zone) {
+        return `Zone: ${m.zone} · ${m.dwell_seconds ?? "?"}s`;
+      }
+      if (ev.type === "line_cross" && m.line) return `Line: ${m.line}`;
+      if (ev.type === "region_presence" && m.region) {
+        return `Region: ${m.region} · ${m.person_count ?? 1} person(s)`;
+      }
+      if (ev.type === "face_detected" && m.confidence != null) {
+        return `Confidence: ${Number(m.confidence).toFixed(2)}`;
+      }
+      return "";
+    }
+
+    function alertRowHtml(ev, isNew) {
+      const ts = new Date(ev.timestamp).toLocaleString();
+      const title = formatAlertTitle(ev.type);
+      const detail = formatAlertDetail(ev);
+      const clip = ev.clip_path
+        ? `<div class="meta clip-link"><a href="/events/${ev.id}/clip" target="_blank" style="color:#4a9eff">View clip</a></div>`
+        : "";
+      return `
+        <div class="type alert-type-${ev.type}">${title}</div>
+        <div class="meta">${ev.camera_id} · ${ts}</div>
+        ${detail ? `<div class="detail">${detail}</div>` : ""}
+        ${clip}
+      `;
+    }
+
+    function eventSignature(ev) {
+      return `${ev.type}|${ev.timestamp}|${ev.clip_path || ""}`;
+    }
+
+    function renderAlerts(events) {
+      const list = document.getElementById("alertsList");
+      if (!events.length) {
+        list.innerHTML = '<div class="empty">No alerts yet</div>';
+        eventState.clear();
+        return;
+      }
+
+      const incomingIds = new Set(events.map((ev) => ev.id));
+
+      for (const id of eventState.keys()) {
+        if (!incomingIds.has(id)) {
+          eventState.delete(id);
+        }
+      }
+
+      for (const row of list.querySelectorAll(".alert-item")) {
+        if (!incomingIds.has(row.dataset.id)) {
+          row.remove();
+        }
+      }
+
+      const empty = list.querySelector(".empty");
+      if (empty) empty.remove();
+
+      events.forEach((ev, index) => {
+        const signature = eventSignature(ev);
+        const prev = eventState.get(ev.id);
+        const isNew = alertsInitialized && !seenEvents.has(ev.id);
+        if (!seenEvents.has(ev.id)) seenEvents.add(ev.id);
+
+        let row = list.querySelector(`[data-id="${ev.id}"]`);
+        const needsUpdate = !row || !prev || prev !== signature || isNew;
+
+        if (!row) {
+          row = document.createElement("div");
+          row.className = "alert-item";
+          row.dataset.id = ev.id;
+          list.appendChild(row);
+        }
+
+        if (needsUpdate) {
+          row.className = `alert-item${isNew ? " new" : ""}`;
+          row.innerHTML = alertRowHtml(ev, isNew);
+          eventState.set(ev.id, signature);
+        }
+
+        const current = list.children[index];
+        if (current !== row) {
+          list.insertBefore(row, current || null);
+        }
+      });
+      alertsInitialized = true;
+    }
+
+    async function pollAlerts() {
+      if (pollInFlight) return;
+      pollInFlight = true;
+      try {
+        const res = await fetch("/events?limit=20");
+        if (!res.ok) throw new Error(await res.text());
+        const events = await res.json();
+        renderAlerts(events);
+      } catch (e) {
+        console.warn("Alert poll failed:", e);
+      } finally {
+        pollInFlight = false;
+      }
+    }
+
+    async function pollHealth() {
+      try {
+        const cameras = await fetchCameras();
+        const enabled = cameras.filter((c) => c.enabled);
+        for (const cam of enabled) {
+          updateCameraMeta(cam);
+          const badge = document.getElementById(`badge-${cam.id}`);
+          if (badge) {
+            badge.className = `badge ${badgeClass(cam.health)}`;
+            badge.textContent = badgeText(cam.health);
+          }
+          updateHealthStrip(cam.id, cam.health);
+          updateDrawUi(cam.id);
+          if (hasNativeGeometry(cam.id)) loadSavedShapes(cam.id);
+          updateRecDot(cam.id, cam.continuous_recording);
+          const contToggle = document.getElementById(`toggle-cont-${cam.id}`);
+          const clipToggle = document.getElementById(`toggle-clip-${cam.id}`);
+          if (contToggle && document.activeElement !== contToggle) {
+            contToggle.checked = !!cam.continuous_recording;
+          }
+          if (clipToggle && document.activeElement !== clipToggle) {
+            clipToggle.checked = !!cam.event_clip_recording;
+          }
+        }
+      } catch (e) {
+        console.warn("Health poll failed:", e);
+      }
+    }
+
+    async function init() {
+      try {
+        bindGlobalToggles();
+        await loadRecordingSettings();
+        const cameras = await fetchCameras();
+        buildGrid(cameras);
+        await connectAllStreams();
+        await pollAlerts();
+        setInterval(pollAlerts, 3000);
+        setInterval(pollHealth, 5000);
+      } catch (e) {
+        document.getElementById("statusBar").textContent = "Failed to connect";
+        console.error(e);
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
